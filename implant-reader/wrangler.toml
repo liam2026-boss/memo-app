@@ -1,0 +1,14 @@
+name = "implant-reader"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+MODEL = "claude-opus-5-5"
+EFFORT = "medium"
+# ACCESS_TEAM_DOMAIN, ACCESS_AUD, ANTHROPIC_API_KEY are set in the Cloudflare dashboard.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "implant-reader"
+database_id = "TO_BE_FILLED"

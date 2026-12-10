@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>임플란트 픽스처 판독 도우미</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, calm, precise — a radiology reading room tool
+   IDEA: a lightbox beside a printed reading report (판독지)
+   PICTURE: the radiograph itself on a black viewer, with a drag-to-crop frame
+   COLOUR and TYPE: white sheet, near-black viewer, one teal accent; IBM Plex Sans KR
+   LAYOUT: viewer left / report right on wide screens, stacked on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#101314);--sheet:light-dark(#fff,#181c1e);--ink:light-dark(#15191c,#e8ecec);--mute:light-dark(#5d676c,#9aa5a9);--line:light-dark(#dde1df,#2b3134);--acc:light-dark(#0b7a75,#3fc2b9);--accbg:light-dark(#e3f2f0,#123331);--warn:light-dark(#a3470d,#f0a46b);--view:#0b0d0e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:18px max(4vw,16px);border-bottom:1px solid var(--line);background:var(--sheet)}
+h1{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+nav{display:flex;gap:6px;margin-left:auto}
+.tab{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.tab[aria-selected=true]{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
+main{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,16px)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.viewer{background:var(--view);border-radius:14px;padding:14px;color:#d9e0e1}
+.stage{position:relative;min-height:340px;display:grid;place-items:center;border:1px dashed #3a4245;border-radius:10px;overflow:hidden;touch-action:none}
+.stage canvas{display:block;max-width:100%;cursor:crosshair}
+.drop{text-align:center;padding:30px 18px;color:#aeb8ba}
+.drop b{display:block;color:#fff;font-size:18px;margin-bottom:6px}
+.vbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.vbar small{color:#97a3a6;flex:1 1 200px}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--sheet);color:var(--ink);cursor:pointer}
+.viewer button{background:#1c2224;color:#e8ecec;border-color:#394145}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.tab:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.4vw,26px)}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+select,input,textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.warn{background:light-dark(#fff4ea,#2c1d12);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px}
+h2{font-size:20px;margin:0 0 4px}
+h3{font-size:15px;margin:18px 0 6px;color:var(--mute);font-weight:600}
+.cand{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.cand:first-of-type{border-top:0}
+.rank{font-size:22px;font-weight:700;color:var(--acc);line-height:1.2}
+.cand .m{font-weight:700;font-size:17px}
+.cand .r{grid-column:2/4;font-size:14px;color:var(--mute)}
+.conf{font-size:13px;padding:2px 10px;border-radius:12px;white-space:nowrap;align-self:start;background:var(--accbg);color:var(--acc)}
+.conf.low{background:transparent;border:1px solid var(--line);color:var(--mute)}
+dl{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:6px 12px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+ul.chk{margin:0;padding-left:20px;font-size:15px}
+.empty{color:var(--mute);padding:30px 0;text-align:center}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes s{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stat{background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat b{display:block;font-size:clamp(24px,4vw,34px);line-height:1.1}
+.stat span{font-size:13px;color:var(--mute)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.case{background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.case .top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
+.case .top b{font-size:17px}
+.meta{font-size:13px;color:var(--mute)}
+.tag{font-size:13px;border-radius:12px;padding:2px 10px;white-space:nowrap}
+.tag.ok{background:var(--accbg);color:var(--acc)}.tag.no{border:1px solid var(--line);color:var(--mute)}
+.case ol{margin:8px 0 0;padding-left:22px;font-size:14px}
+.verify{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>임플란트 픽스처 판독 도우미</h1>
+  <span id="who" class="meta"></span>
+  <nav role="tablist">
+    <button class="tab" role="tab" id="t-read" aria-selected="true">사진 판독</button>
+    <button class="tab" role="tab" id="t-board" aria-selected="false">팀 사례</button>
+  </nav>
+</header>
+
+<main>
+<section id="v-read">
+  <div class="grid">
+    <div class="viewer">
+      <div class="stage" id="stage">
+        <div class="drop" id="drop"><b>방사선 사진을 올려줘</b>파노라마·치근단 캡처 또는 모니터를 찍은 사진<br>여기로 끌어놓거나 아래 버튼을 눌러</div>
+        <canvas id="cv" class="hide"></canvas>
+      </div>
+      <div class="vbar">
+        <label class="btn" style="display:inline-flex;align-items:center;margin:0;color:#e8ecec;background:#1c2224;border-color:#394145">사진 선택<input type="file" id="file" accept="image/*" style="display:none"></label>
+        <button id="clearSel" disabled>선택 해제</button>
+        <small id="hint">사진 위를 드래그해서 판독할 임플란트 하나만 감싸면 정확도가 올라가.</small>
+      </div>
+    </div>
+
+    <div class="sheet">
+      <div id="form">
+        <h2>판독 의뢰</h2>
+        <div class="row2">
+          <div><label for="itype">영상 종류</label>
+            <select id="itype"><option>치근단</option><option>파노라마</option><option>모니터 촬영 사진</option><option>CT 단면 캡처</option></select></div>
+          <div><label for="tooth">식립 부위</label><input id="tooth" placeholder="예: #36"></div>
+        </div>
+        <label for="memo">참고 메모 (선택)</label>
+        <input id="memo" placeholder="예: 2015년경 식립 추정, 지대주 나사 풀림">
+        <div class="warn">환자 이름·차트번호·생년월일이 보이면 반드시 크롭해서 가려줘. 팀 사례에는 사진 없이 판독 결과만 저장돼.</div>
+        <div class="vbar" style="margin-top:14px"><button class="pri" id="go" disabled>AI 판독 시작</button><span id="aiState" class="meta"></span></div>
+      </div>
+      <div id="result" class="hide"></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-board" class="hide">
+  <div class="stats">
+    <div class="stat"><b id="sN">–</b><span>저장된 사례</span></div>
+    <div class="stat"><b id="s1">–</b><span>정답 확인 중 1순위 적중</span></div>
+    <div class="stat"><b id="s5">–</b><span>정답 확인 중 5순위 내 적중</span></div>
+  </div>
+  <div class="filters">
+    <button class="tab" data-f="all" aria-selected="true">전체</button>
+    <button class="tab" data-f="todo" aria-selected="false">정답 미확인</button>
+    <button class="tab" data-f="done" aria-selected="false">정답 확인됨</button>
+    <button class="tab" data-f="mine" aria-selected="false">내 사례</button>
+    <input id="q" placeholder="모델명·부위·메모 검색" style="flex:1 1 220px;width:auto">
+  </div>
+  <div id="list"><p class="empty">불러오는 중…</p></div>
+</section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const FK=[['neck','경부'],['body','몸체'],['thread','나사선'],['apex','치근단'],['connection','연결부']];
+
+async function api(path,opt={}){const r=await fetch('/api/'+path,{...opt,headers:{'content-type':'application/json'},credentials:'same-origin'});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(j.message||('오류 '+r.status));e.status=r.status;throw e}return j}
+
+/* ---------- tabs ---------- */
+const views={read:$('#v-read'),board:$('#v-board')};
+function show(v){for(const k in views){views[k].classList.toggle('hide',k!==v);$('#t-'+k).setAttribute('aria-selected',k===v)}
+  try{localStorage.setItem('ifr-tab',v)}catch(e){}if(v==='board')loadCases()}
+$('#t-read').onclick=()=>show('read');$('#t-board').onclick=()=>show('board');
+
+/* ---------- image + crop ---------- */
+const cv=$('#cv'),ctx=cv.getContext('2d');let img=null,sel=null,drag=null,scale=1;
+function draw(){if(!img)return;ctx.drawImage(img,0,0,cv.width,cv.height);
+  if(sel&&sel.w>4&&sel.h>4){ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.rect(0,0,cv.width,cv.height);ctx.rect(sel.x,sel.y+sel.h,sel.w,-sel.h);ctx.fill('evenodd');
+    ctx.strokeStyle='#3fc2b9';ctx.lineWidth=2;ctx.strokeRect(sel.x,sel.y,sel.w,sel.h)}}
+function fit(){if(!img)return;const maxW=$('#stage').clientWidth-2,maxH=Math.max(340,innerHeight*.62);
+  scale=Math.min(maxW/img.width,maxH/img.height,1);const oldW=cv.width||1;cv.width=Math.round(img.width*scale);cv.height=Math.round(img.height*scale);
+  if(sel){const k=cv.width/oldW;sel={x:sel.x*k,y:sel.y*k,w:sel.w*k,h:sel.h*k}}draw()}
+function load(f){if(!f||!f.type.startsWith('image/'))return;const u=URL.createObjectURL(f);const im=new Image();
+  im.onload=()=>{img=im;sel=null;$('#drop').classList.add('hide');cv.classList.remove('hide');cv.width=0;fit();$('#go').disabled=false;$('#clearSel').disabled=true;resetResult()};im.src=u}
+$('#file').onchange=e=>load(e.target.files[0]);
+const st=$('#stage');st.ondragover=e=>e.preventDefault();st.ondrop=e=>{e.preventDefault();load(e.dataTransfer.files[0])};
+const pt=e=>{const r=cv.getBoundingClientRect();return{x:Math.max(0,Math.min(cv.width,(e.clientX-r.left)*cv.width/r.width)),y:Math.max(0,Math.min(cv.height,(e.clientY-r.top)*cv.height/r.height))}};
+cv.onpointerdown=e=>{drag=pt(e);sel={x:drag.x,y:drag.y,w:0,h:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;const p=pt(e);sel={x:Math.min(p.x,drag.x),y:Math.min(p.y,drag.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)};draw()};
+cv.onpointerup=()=>{drag=null;if(sel&&(sel.w<12||sel.h<12))sel=null;$('#clearSel').disabled=!sel;draw()};
+$('#clearSel').onclick=()=>{sel=null;$('#clearSel').disabled=true;draw()};
+const ro=new ResizeObserver(fit);ro.observe(st);
+function cropB64(){const s=sel?{x:sel.x/scale,y:sel.y/scale,w:sel.w/scale,h:sel.h/scale}:{x:0,y:0,w:img.width,h:img.height};
+  const k=Math.min(1,1600/Math.max(s.w,s.h)),c=document.createElement('canvas');c.width=Math.round(s.w*k);c.height=Math.round(s.h*k);
+  c.getContext('2d').drawImage(img,s.x,s.y,s.w,s.h,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.92).split(',')[1]}
+
+/* ---------- AI ---------- */
+let last=null,me='';
+api('me').then(j=>{me=j.email;$('#who').textContent=me}).catch(e=>{$('#who').textContent=e.message});
+function resetResult(){last=null;$('#result').classList.add('hide');$('#result').innerHTML=''}
+
+$('#go').onclick=async()=>{if(!img)return;const go=$('#go');go.disabled=true;$('#aiState').innerHTML='<span class="spin"></span>판독 중… 20~60초 걸려';resetResult();
+  try{const j=await api('analyze',{method:'POST',body:JSON.stringify({image:cropB64(),itype:$('#itype').value,tooth:$('#tooth').value,memo:$('#memo').value})});
+    last={d:j.result,itype:$('#itype').value,tooth:$('#tooth').value.trim(),memo:$('#memo').value.trim()};renderResult();$('#aiState').textContent=''}
+  catch(e){$('#aiState').textContent='판독 실패: '+e.message}
+  go.disabled=false};
+
+function renderResult(){const d=last.d,c=d.candidates||[],f=d.features||{};
+  $('#result').innerHTML=`<h2 style="margin-top:22px">판독 결과</h2><p class="meta">영상 품질 ${esc(d.quality)} · ${esc(d.quality_note)}</p>
+  <h3>후보 (가능성 순)</h3>${c.length?c.map((x,i)=>`<div class="cand"><span class="rank">${i+1}</span><span class="m">${esc(x.maker)} ${esc(x.model)}</span><span class="conf ${x.confidence==='낮음'?'low':''}">${esc(x.confidence)}</span><span class="r">${esc(x.reason)}</span></div>`).join(''):'<p class="empty">이 영상으로는 후보를 좁히기 어려워. 다른 각도 사진을 시도해줘.</p>'}
+  <h3>형태 특징</h3><dl>${FK.map(([k,l])=>`<dt>${l}</dt><dd>${esc(f[k]||'–')}</dd>`).join('')}</dl>
+  ${(d.next_checks||[]).length?`<h3>추가 확인 포인트</h3><ul class="chk">${d.next_checks.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+  ${d.caution?`<div class="warn">${esc(d.caution)}</div>`:''}
+  <p class="note">AI 판독은 후보를 좁히는 보조 자료야. 최종 확인은 원장님 차트·부품 대조로 해줘.</p>
+  <div class="vbar"><button class="pri" id="save">팀 사례에 저장</button><span id="saveState" class="meta"></span></div>`;
+  $('#result').classList.remove('hide');$('#save').onclick=saveCase}
+
+/* ---------- cases ---------- */
+let cases=[],filter='all',loading=false;
+async function saveCase(){if(!last)return;const b=$('#save');b.disabled=true;$('#saveState').textContent='저장 중…';
+  try{const d=last.d;await api('cases',{method:'POST',body:JSON.stringify({itype:last.itype,tooth:last.tooth,memo:last.memo,quality:d.quality,cands:d.candidates,features:d.features})});
+    $('#saveState').textContent='저장했어. 정답이 확인되면 팀 사례에서 입력해줘.'}
+  catch(e){b.disabled=false;$('#saveState').textContent='저장 실패: '+e.message}}
+
+async function loadCases(){if(loading)return;loading=true;
+  try{const j=await api('cases');cases=j.cases;renderBoard()}
+  catch(e){$('#list').innerHTML=`<p class="empty">${esc(e.message)}</p>`}
+  loading=false}
+setInterval(()=>{if(!views.board.classList.contains('hide')&&!document.hidden&&!document.activeElement?.closest('.case'))loadCases()},30000);
+
+for(const b of document.querySelectorAll('.filters .tab'))b.onclick=()=>{filter=b.dataset.f;for(const x of document.querySelectorAll('.filters .tab'))x.setAttribute('aria-selected',x===b);renderBoard()};
+$('#q').oninput=()=>renderBoard();
+const nm=e=>e?String(e).split('@')[0]:'동료';
+
+function renderBoard(){const v=cases.filter(c=>c.truth),h1=v.filter(c=>c.hit==='1').length,h5=v.filter(c=>c.hit==='1'||c.hit==='5').length;
+  $('#sN').textContent=cases.length;$('#s1').textContent=v.length?Math.round(h1/v.length*100)+'%':'–';$('#s5').textContent=v.length?Math.round(h5/v.length*100)+'%':'–';
+  $('#s1').nextElementSibling.textContent=`정답 확인 ${v.length}건 중 1순위 적중`;$('#s5').nextElementSibling.textContent=`정답 확인 ${v.length}건 중 5순위 내 적중`;
+  const q=$('#q').value.trim().toLowerCase();
+  const list=cases.filter(c=>filter==='all'||(filter==='todo'&&!c.truth)||(filter==='done'&&c.truth)||(filter==='mine'&&c.by_email===me))
+    .filter(c=>!q||[c.tooth,c.memo,c.truth,...(c.cands||[]).map(x=>x.maker+' '+x.model)].join(' ').toLowerCase().includes(q));
+  $('#list').innerHTML=list.length?list.map(c=>{const dt=new Date(c.at);const ds=`${dt.getFullYear()}.${dt.getMonth()+1}.${dt.getDate()}`;
+    const top=(c.cands||[])[0];return `<article class="case" data-id="${esc(c.id)}"><div class="top"><b>${top?esc(top.maker+' '+top.model):'후보 없음'}</b>
+    ${c.truth?`<span class="tag ${c.hit==='0'?'no':'ok'}">정답: ${esc(c.truth)} · ${c.hit==='1'?'1순위 적중':c.hit==='5'?'5순위 내':'후보 밖'}</span>`:'<span class="tag no">정답 미확인</span>'}</div>
+    <div class="meta">${esc(ds)} · ${esc(c.itype)}${c.tooth?' · '+esc(c.tooth):''} · ${esc(nm(c.by_email))} 저장${c.memo?' · '+esc(c.memo):''}</div>
+    <ol>${(c.cands||[]).map(x=>`<li>${esc(x.maker)} ${esc(x.model)} <span class="meta">(${esc(x.confidence)})</span></li>`).join('')}</ol>
+    <div class="verify"><div class="row2"><input class="tv" placeholder="실제 확인된 모델" value="${esc(c.truth)}" aria-label="실제 확인된 모델">
+    <select class="th" aria-label="AI 적중 여부"><option value="">AI 적중 여부</option><option value="1" ${c.hit==='1'?'selected':''}>1순위 적중</option><option value="5" ${c.hit==='5'?'selected':''}>2~5순위에 있음</option><option value="0" ${c.hit==='0'?'selected':''}>후보에 없음</option></select></div>
+    <div class="vbar"><button class="sv">정답 저장</button>${me&&c.by_email===me?'<button class="del">삭제</button>':''}<span class="meta st">${c.vby?esc(nm(c.vby))+' 확인':''}</span></div></div></article>`}).join('')
+    :`<p class="empty">${cases.length?'조건에 맞는 사례가 없어.':'아직 저장된 사례가 없어. 사진 판독 후 "팀 사례에 저장"을 눌러줘.'}</p>`}
+
+$('#list').onclick=async e=>{const art=e.target.closest('.case');if(!art)return;const id=art.dataset.id,st=art.querySelector('.st');
+  if(e.target.classList.contains('sv')){const truth=art.querySelector('.tv').value.trim(),hit=art.querySelector('.th').value;
+    if(!truth||!hit){st.textContent='모델명과 적중 여부를 둘 다 입력해줘.';return}
+    e.target.disabled=true;try{await api('cases/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({truth,hit})});loadCases()}catch(x){st.textContent=x.message;e.target.disabled=false}}
+  if(e.target.classList.contains('del')){if(e.target.dataset.c!=='1'){e.target.dataset.c='1';e.target.textContent='한 번 더 누르면 삭제';return}
+    try{await api('cases/'+encodeURIComponent(id),{method:'DELETE'});loadCases()}catch(x){st.textContent=x.message}}};
+
+try{if(localStorage.getItem('ifr-tab')==='board')show('board')}catch(e){}
+}
+</script>
+</body>
+</html>
